@@ -30,9 +30,17 @@ jobs:
       - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
         with:
           python-version: "3.12"
-      - run: uv sync
-      - run: uv run pytest -q --durations=15
-      - run: uv run chargeopt validate examples/demo
+      # Installed under ci/constraints-package.txt so an upstream release cannot
+      # turn an unrelated PR red; ci/refresh-constraints.sh bumps it, the nightly
+      # canary reports drift. `uv sync` is not used: it ignores UV_CONSTRAINT and
+      # --constraints (those are `uv pip` options, see "uv pip install --help" and
+      # https://docs.astral.sh/uv/reference/environment/#uv_constraint), and the
+      # alternative, [tool.uv] constraint-dependencies, would live in pyproject.toml.
+      - run: uv venv
+      - run: uv pip install -c ci/constraints-package.txt -e . --group dev
+      # --no-sync: plain `uv run` would re-resolve and undo the constraints.
+      - run: uv run --no-sync pytest -q --durations=15
+      - run: uv run --no-sync chargeopt validate examples/demo
 
   app:
     # The environment Streamlit Cloud builds from requirements.txt. This is the
@@ -48,7 +56,7 @@ jobs:
           # past 3.11.
           python-version: "3.11"
       - run: uv venv .venv-app
-      - run: uv pip install --python .venv-app/bin/python -r requirements.txt pytest
+      - run: uv pip install --python .venv-app/bin/python -c ci/constraints-app.txt -r requirements.txt pytest
       - name: App imports cleanly
         run: .venv-app/bin/python -c "import main"
       - run: uv pip check --python .venv-app/bin/python
