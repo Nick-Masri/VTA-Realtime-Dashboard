@@ -17,8 +17,9 @@ from datetime import datetime
 import pandas as pd
 import yaml
 
+from chargeopt.consumption import block_energy
 from chargeopt.inputs import (Config, Depot, InputError, Tariff, clock_quarter,
-                              normalize_blocks)
+                              normalize_blocks, normalize_fleet)
 from chargeopt.solver import SOLVED_PREFIXES, is_partial, is_solved, solve  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -44,6 +45,29 @@ def portal_predictor():
     except Exception:
         return None
     return predict_batch
+
+
+def one_charge_blocks(bus_ids, miles, scenario=None, predictor='portal'):
+    """For each block, whether at least one of these buses could run it on a
+    single depot charge - the screen solve() applies before planning, on the
+    same energy basis. Lets the form leave impossible blocks unticked instead
+    of offering them and reporting them back as beyond range."""
+    scenario = scenario or {}
+    if len(bus_ids) == 0 or len(miles) == 0:
+        return [False] * len(miles)
+    cfg = load_config()
+    eb_max = float(scenario.get('ebMaxKwh') or cfg['ebMaxKwh'])
+    fleet = normalize_fleet(pd.DataFrame({'bus_id': [str(b) for b in bus_ids],
+                                          'battery_kwh': eb_max, 'soc_pct': 100}))
+    blocks = pd.DataFrame({'miles': [float(m) for m in miles]})
+    config = Config()
+    energy, _ = block_energy(
+        fleet, blocks, scenario.get('consumption_mode') or CONSUMPTION_MODE,
+        scenario.get('consumption_alpha') or CONSUMPTION_ALPHA, config.kwh_per_mile,
+        portal_predictor() if predictor == 'portal' else predictor)
+    usable = eb_max * (1 - config.reserve_fraction)
+    return [any(energy[(b, r)] < usable for b in range(len(fleet)))
+            for r in range(len(blocks))]
 
 
 def _unique_block_ids(routes):

@@ -47,3 +47,11 @@ def test_bad_input_becomes_a_status_not_an_exception():
     opt = ChargeOpt(buses, blocks, chargers, predictor=None, write_outputs=False)
     status, _ = opt.solve()
     assert not is_solved(status) and 'miles must be positive' in status
+
+
+def test_one_charge_screen_matches_the_solver():
+    from chargeopt.optimization import one_charge_blocks
+    # 440 kWh with a 20% reserve leaves 352 kWh: 140.8 mi at 2.5 kWh/mi.
+    mask = one_charge_blocks(['7501', '7502'], [100, 140, 141, 163],
+                             scenario={'consumption_mode': 'fixed'}, predictor=None)
+    assert mask == [True, True, False, False]
