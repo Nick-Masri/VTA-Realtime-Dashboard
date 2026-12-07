@@ -9,6 +9,10 @@ supabase~=1.0.3
 # numpy MUST stay <2: scikit-learn 1.2.2 (below) is ABI-built against numpy 1.x
 numpy>=1.26,<2
 pandas>=2.0,<3
+# pyarrow comes in through streamlit unpinned. 26 refuses numpy 1.x at import
+# ("pyarrow requires NumPy 2.0 or newer") without declaring it, so the resolver
+# installs it anyway and the app dies on load. 25.0.1 verified with numpy 1.26.4.
+pyarrow<26
 # plotting (vehicles soc graph; the optimization views use altair via streamlit)
 plotly
 # shapely
