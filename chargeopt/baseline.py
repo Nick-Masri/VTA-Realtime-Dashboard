@@ -19,11 +19,15 @@ should be read together.
 
 
 def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
-    """Returns cost, peak draw and energy delivered for the unmanaged policy."""
-    (B, eB_max, eB_min, eB_range, pCB_ub, gridKWH,
-     numChargers, dt, eff, demand_rate) = sizes
+    """Returns cost, peak draw and energy delivered for the unmanaged policy.
 
-    eB = {b: eB_max * soc_at_start[b] for b in range(B)}
+    sizes is the solver's _Sizes; packs may differ in size between buses.
+    """
+    B, eB_max = sizes.B, sizes.cap
+    pCB_ub, gridKWH, numChargers = sizes.charger_kw, sizes.grid_kw, sizes.chargers
+    dt, eff, demand_rate = sizes.dt, sizes.eff, sizes.demand_rate
+
+    eB = {b: eB_max[b] * soc_at_start[b] for b in range(B)}
     # Rated draw per charger at the meter, and how many the feeder can carry.
     per_charger_draw = pCB_ub / eff
     concurrent = max(1, min(numChargers, int(gridKWH // per_charger_draw)))
@@ -52,12 +56,12 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
                 continue
 
             waiting = [b for b in range(B)
-                       if i not in busy.get(b, ()) and eB[b] < eB_max - 1e-6]
+                       if i not in busy.get(b, ()) and eB[b] < eB_max[b] - 1e-6]
             waiting.sort(key=lambda b: (back_at[b], b))
 
             draw = 0.0
             for b in waiting[:concurrent]:
-                to_pack = min(pCB_ub, (eB_max - eB[b]) / dt)
+                to_pack = min(pCB_ub, (eB_max[b] - eB[b]) / dt)
                 eB[b] += to_pack * dt
                 draw += to_pack / eff
 
@@ -70,5 +74,5 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
         'peak_kw': peak_kw,
         'energy_kwh': energy_kwh,
         'cost': energy_cost + demand_rate * peak_kw,
-        'end_soc': {b: eB[b] / eB_max for b in range(B)},
+        'end_soc': {b: eB[b] / eB_max[b] for b in range(B)},
     }

@@ -8,3 +8,8 @@ chargeopt/outputs/*
 # OAuth tokens; never again.
 .env
 token.json
+# Streamlit Community Cloud installs from the first dependency file it finds and
+# ranks uv.lock above requirements.txt, so a committed lock would silently
+# replace the app's environment. pyproject.toml ranks below requirements.txt.
+uv.lock
+results/
