@@ -11,6 +11,9 @@ on:
 permissions:
   contents: read
 
+env:
+  PYTHONHASHSEED: "0"
+
 concurrency:
   group: tests-${{ github.ref }}
   cancel-in-progress: true
@@ -28,7 +31,7 @@ jobs:
         with:
           python-version: "3.12"
       - run: uv sync
-      - run: uv run pytest -q
+      - run: uv run pytest -q --durations=15
       - run: uv run chargeopt validate examples/demo
 
   app:
@@ -48,4 +51,5 @@ jobs:
       - run: uv pip install --python .venv-app/bin/python -r requirements.txt pytest
       - name: App imports cleanly
         run: .venv-app/bin/python -c "import main"
-      - run: .venv-app/bin/python -m pytest -q
+      - run: uv pip check --python .venv-app/bin/python
+      - run: .venv-app/bin/python -m pytest -q --durations=15
