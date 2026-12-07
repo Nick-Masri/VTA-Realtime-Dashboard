@@ -1,7 +1,9 @@
 # Charge scheduling: formulation and solve
 
 How `chargeopt/` decides which bus runs which block and when each bus charges.
-Written against `chargeopt/optimization.py` (463 lines) and `chargeopt/helpers.py`.
+Written against `chargeopt/solver.py`, the Streamlit-free core behind
+`chargeopt.solve()`. `chargeopt/optimization.py` is the portal's adapter onto it.
+The input format and the CLI are covered in [chargeopt.md](chargeopt.md).
 
 ## What it decides
 
@@ -52,7 +54,9 @@ tightens twentyfold, which matters far more to HiGHS than it did to Gurobi.
 
 ## Data and parameters
 
-From `chargeopt/config.yml`:
+The portal's values, from `chargeopt/config.yml`. Through `solve()`, pack size
+and reserve are set **per bus** (`battery_kwh`, `reserve_fraction`), and the
+other values come from `depot.yml` and `tariff.yml`:
 
 | Symbol | Value | Meaning |
 |---|---|---|
@@ -89,7 +93,8 @@ If the model cannot be scored — missing pickle, non-numeric coach id, weather
 lookup failure — it falls back to the flat rate and *says so* in the summary
 rather than planning silently on a different basis.
 
-Grid price is a hardcoded summer-weekday TOU curve (`helpers.init_grid_pricing`):
+The portal plans against a summer-weekday TOU curve (`Tariff.vta_summer`). Through
+`solve()` it can be any 96-quarter curve from `tariff.yml`:
 
 | Window | $/kWh |
 |---|---|
@@ -294,7 +299,8 @@ A status string, parsed by `is_solved()` / `is_partial()` rather than compared
 literally, so it can carry caveats without the results view falling through to
 nothing. It reports block-days covered out of asked, names the blocks nobody
 could run and on which day, and flags any excluded as beyond range. Schedules and
-assignments are written to `chargeopt/outputs/`, with a running `results.csv` log
+assignments come back on the `Result`. The portal adapter also writes them to
+`chargeopt/outputs/`, with a running `results.csv` log
 of case size, objective and solve time.
 
 ## Known limits
@@ -309,7 +315,7 @@ Honest list of what the model does *not* currently capture:
 - **Chargers are identical and interchangeable**, modelled as a count.
 - **No CC/CV taper**, temperature effect, or battery degradation; a pack accepts
   rated power at any state of charge.
-- **Prices are a hardcoded summer weekday**, not a live tariff, and identical
+- **Prices are one typical day** (the portal uses a summer weekday), identical
   across all three days.
 - **Consumption uncertainty is handled by a quantile, not a distribution.**
   Planning against an upper conformal bound is a robust point estimate; it is
