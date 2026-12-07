@@ -106,7 +106,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          git diff --quiet -- ci && { echo "constraints already current"; exit 0; }
+          if git diff --quiet -- ci; then echo "constraints already current"; exit 0; fi
           branch="ci/refresh-constraints-$(date +%Y%m%d)"
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
