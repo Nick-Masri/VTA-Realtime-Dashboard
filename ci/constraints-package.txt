@@ -1,0 +1,31 @@
+highspy==1.16.1
+    # via chargeopt (pyproject.toml)
+iniconfig==2.3.1
+    # via pytest
+numpy==2.5.5
+    # via
+    #   chargeopt (pyproject.toml)
+    #   highspy
+    #   pandas
+packaging==26.4
+    # via pytest
+pandas==2.3.3
+    # via chargeopt (pyproject.toml)
+pluggy==1.7.0
+    # via pytest
+pygments==2.21.0
+    # via pytest
+pyomo==6.11.0
+    # via chargeopt (pyproject.toml)
+pytest==9.2.0
+    # via chargeopt (pyproject.toml:dev)
+python-dateutil==4.0.0
+    # via pandas
+pytz==2026.6
+    # via pandas
+pyyaml==6.0.4
+    # via chargeopt (pyproject.toml)
+tzdata==2026.6
+    # via
+    #   pandas
+    #   python-dateutil
