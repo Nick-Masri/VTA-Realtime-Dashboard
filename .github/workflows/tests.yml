@@ -1,0 +1,51 @@
+# Runs on every pull request and on pushes to main/dev. main's branch
+# protection requires both jobs to pass before a pull request can merge.
+name: tests
+
+on:
+  pull_request:
+  push:
+    branches: [main, dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  package:
+    # chargeopt as an agency installs it: pyproject.toml, uv, no Streamlit.
+    name: package (pyproject)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to commit SHAs so a moved tag cannot change what runs.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          python-version: "3.12"
+      - run: uv sync
+      - run: uv run pytest -q
+      - run: uv run chargeopt validate examples/demo
+
+  app:
+    # The environment Streamlit Cloud builds from requirements.txt. This is the
+    # job that catches dependency breaks like pyarrow 26 against numpy<2.
+    name: app (requirements.txt)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          # scikit-learn 1.2.2 (pinned for the pickled model) has no wheels
+          # past 3.11.
+          python-version: "3.11"
+      - run: uv venv .venv-app
+      - run: uv pip install --python .venv-app/bin/python -r requirements.txt pytest
+      - name: App imports cleanly
+        run: .venv-app/bin/python -c "import main"
+      - run: .venv-app/bin/python -m pytest -q
