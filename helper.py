@@ -23,8 +23,9 @@ def convert_block_time(time):
     if am_pm == 'X':
         am_pm = 'A'
 
-    # Create 24-hour format string
-    time_24 = hour_minute + ('PM' if am_pm == 'P' else 'AM')
+    # Zero-pad to HHMM: %I reads two digits when it can, so '118' parsed as
+    # 11:08 rather than 1:18 and turned afternoon blocks into 24-hour ones.
+    time_24 = hour_minute.zfill(4) + ('PM' if am_pm == 'P' else 'AM')
 
     # Parse and format the time
     try:
