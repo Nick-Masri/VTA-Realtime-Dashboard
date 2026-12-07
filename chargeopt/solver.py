@@ -107,7 +107,8 @@ class Result:
         df = self.schedule.copy()
         cap = self.fleet['battery_kwh'].to_numpy()
         df['bus_id'] = self.fleet['bus_id'].to_numpy()[df['bus']]
-        df['day'] = df['time'] // WINDOW
+        # Calendar days, 1-based; the last operating day runs past midnight.
+        df['day'] = df['time'] // WINDOW + 1
         df['clock'] = df['time'].map(quarter_clock)
         df['plugged_in'] = (df['chargerUse'] > 0.5).astype(int)
         df['grid_kw'] = df['gridPowToB'].round(3)
@@ -128,7 +129,7 @@ class Result:
             buses = group.loc[group['assignment'] == 1, 'bus'].tolist()
             block = self.blocks.iloc[int(route)]
             rows.append({
-                'day': int(day), 'block_id': block['block_id'],
+                'day': int(day) + 1, 'block_id': block['block_id'],
                 'bus_id': self.fleet['bus_id'].iloc[buses[0]] if buses else None,
                 'start': block['start'], 'end': block['end'],
             })

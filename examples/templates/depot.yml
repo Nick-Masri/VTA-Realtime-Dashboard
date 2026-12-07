@@ -1,0 +1,5 @@
+# The charging depot. Chargers are treated as identical and interchangeable.
+chargers: 4              # how many buses can be plugged in at once
+charger_kw: 150          # rated power delivered to the pack, per charger
+grid_kw: 500             # most the depot may draw from the grid at once
+charger_efficiency: 0.94 # pack energy / metered energy (optional, default 0.94)

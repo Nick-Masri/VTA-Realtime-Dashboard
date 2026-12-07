@@ -1,0 +1,4 @@
+bus_id,battery_kwh,soc_pct,kwh_per_mile
+1001,440,80,
+1002,440,65,
+2001,660,90,2.9

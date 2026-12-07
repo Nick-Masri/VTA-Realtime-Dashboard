@@ -1,0 +1,4 @@
+# Flat 2.5 kWh/mile, so the example runs without the VTA consumption model.
+consumption_mode: fixed
+kwh_per_mile: 2.5
+time_limit_s: 120

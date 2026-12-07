@@ -1,0 +1,5 @@
+# The demo depot from chargeopt/demo.py: four 49 kW chargers on a 500 kW feed.
+chargers: 4
+charger_kw: 49
+grid_kw: 500
+charger_efficiency: 0.94

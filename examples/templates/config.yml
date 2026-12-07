@@ -1,0 +1,13 @@
+# Optional. Every setting has a default; delete the ones you do not need.
+consumption_mode: fixed   # fixed (kWh/mile) | point | interval (need a model)
+kwh_per_mile: 2.5         # used for buses without their own kwh_per_mile
+horizon_days: 3           # plan length, solved one operating day at a time
+day_start: "03:00"        # when the operating day begins
+start_time: null          # HH:MM the plan is built at; null plans each day in full
+reserve_fraction: 0.2     # charge every bus keeps in reserve
+end_soc_mode: start       # start | reserve | fraction (end of horizon target)
+end_soc_fraction: 0.8     # for end_soc_mode: fraction
+charge_windows_per_day: 2 # separate charging sessions allowed per bus per day
+price_demand: true        # price the demand charge while planning
+time_limit_s: 300         # for the whole solve
+mip_gap: 0.03
