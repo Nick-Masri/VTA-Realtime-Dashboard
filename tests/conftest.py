@@ -1,3 +1,5 @@
+import os
+
 import pandas as pd
 import pytest
 
@@ -23,3 +25,22 @@ def make_small_case():
 @pytest.fixture
 def small_case():
     return make_small_case()
+
+
+def pytest_addoption(parser):
+    parser.addoption('--runslow', action='store_true', default=False,
+                     help='also run tests marked slow (or set RUN_SLOW=1)')
+
+
+def _run_slow(config):
+    return (config.getoption('--runslow')
+            or os.environ.get('RUN_SLOW', '').lower() in ('1', 'true', 'yes'))
+
+
+def pytest_collection_modifyitems(config, items):
+    if _run_slow(config):
+        return
+    skip = pytest.mark.skip(reason='slow: use --runslow or RUN_SLOW=1')
+    for item in items:
+        if 'slow' in item.keywords:
+            item.add_marker(skip)

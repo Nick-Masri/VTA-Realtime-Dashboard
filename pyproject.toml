@@ -40,3 +40,8 @@ exclude = ["chargeopt/demo_cache", "chargeopt/outputs"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
+addopts = "--strict-markers"
+markers = [
+    "slow: long solves and rebuilds; skipped unless --runslow or RUN_SLOW=1",
+    "app: needs the Streamlit app environment (requirements.txt)",
+]
