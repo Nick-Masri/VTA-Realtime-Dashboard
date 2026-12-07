@@ -5,11 +5,10 @@ from calls.supa_select import supabase_blocks
 from calls.chargepoint import chargepoint_stations
 import data
 import pandas as pd
-import yaml
 
 from chargeopt import demo
 from chargeopt.helpers import TARIFF
-from chargeopt.optimization import ChargeOpt, is_partial, is_solved
+from chargeopt.optimization import ChargeOpt, is_partial, is_solved, load_config
 from chargeopt.helpers import time_to_quarter
 import os
 
@@ -131,8 +130,7 @@ def show_schedule(twodim_df, assignment_df, selected_blocks, coach_of, eb_max):
 
 @st.cache_data(show_spinner=False)
 def _config_defaults():
-    with open(os.path.join(os.getcwd(), 'chargeopt', 'config.yml')) as handle:
-        return yaml.safe_load(handle)
+    return load_config()
 
 
 def scenario_controls():
@@ -421,9 +419,8 @@ def opt_form():
             selected_blocks['block_id'] = selected_blocks['block_id'].astype(str)
             selected_chargers = selected_chargers[['stationName']]
 
-            # init_routes rewrites the frame it is given, turning the block
-            # clock times into quarter indices, so the display copies keep
-            # their own.
+            # The display copies stay as they are; the solver normalizes its
+            # own.
             run_scenario = dict(scenario)
             run_scenario['numChargers'] = (len(selected_chargers)
                                            + run_scenario.pop('extra_chargers'))
@@ -441,7 +438,10 @@ def opt_form():
             st.session_state['results'] = results
             st.session_state['startTimeNum'] = startTimeNum
             st.session_state['summary'] = opt.summary
-            st.session_state['artifacts'] = None
+            # The tables come straight from the solve rather than being read
+            # back from chargeopt/outputs, which a second session could have
+            # overwritten in between.
+            st.session_state['artifacts'] = opt.artifacts()
             st.session_state['buses'] = selected_buses
             st.session_state['blocks'] = selected_blocks
             st.session_state['chargers'] = selected_chargers
