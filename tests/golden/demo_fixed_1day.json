@@ -1,0 +1,36 @@
+{
+  "about": "examples/demo, consumption_mode fixed, horizon_days 1, time_limit_s 60. Written by a real solve; see tests/test_savings_golden.py for the tolerance.",
+  "written_at_commit": "9356b54",
+  "versions": {
+    "highspy": "1.16.1",
+    "pyomo": "6.11.0"
+  },
+  "status": "Optimal solution found - all 5 block-days covered",
+  "mip_gap": 0.03,
+  "objective": 366.6703492907803,
+  "covered": 5,
+  "asked": 5,
+  "optimized": {
+    "energy_cost_day": 297.16680319148935,
+    "peak_kw": 104.2553191489364,
+    "energy_kwh": 1271.276595744683,
+    "cost_per_kwh": 0.23375464016736364,
+    "monthly": 11000.110478723407
+  },
+  "baseline": {
+    "energy_cost_day": 725.1339659574467,
+    "peak_kw": 208.51063829787236,
+    "energy_kwh": 2006.1702127659569,
+    "cost_per_kwh": 0.36145186552126424,
+    "monthly": 25924.23174468085
+  },
+  "monthly_saving": 14924.121265957441,
+  "monthly_saving_pct": 57.568229650699614,
+  "assignment": {
+    "22-04": "9501",
+    "23-11": "7503",
+    "55-02": "9502",
+    "60-07": "7504",
+    "522-03": "7502"
+  }
+}
