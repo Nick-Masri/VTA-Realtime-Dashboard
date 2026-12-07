@@ -17,7 +17,8 @@ from datetime import datetime
 import pandas as pd
 import yaml
 
-from chargeopt.inputs import Config, Depot, Tariff, clock_quarter, normalize_blocks
+from chargeopt.inputs import (Config, Depot, InputError, Tariff, clock_quarter,
+                              normalize_blocks)
 from chargeopt.solver import SOLVED_PREFIXES, is_partial, is_solved, solve  # noqa: F401
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -43,6 +44,20 @@ def portal_predictor():
     except Exception:
         return None
     return predict_batch
+
+
+def _unique_block_ids(routes):
+    """The live feed can list one block id more than once (a block split
+    into pieces, or a repeat). The old solver treated rows as separate duties
+    and so does this: repeats become '476', '476 (2)', ... so the strict
+    validator accepts them and messages can still tell them apart."""
+    if 'block_id' not in routes.columns:
+        return routes
+    ids = routes['block_id'].astype(str)
+    seen = ids.groupby(ids).cumcount()
+    out = routes.copy()
+    out['block_id'] = [i if n == 0 else f'{i} ({n + 1})' for i, n in zip(ids, seen)]
+    return out
 
 
 class ChargeOpt:
@@ -101,7 +116,12 @@ class ChargeOpt:
             time_limit_s=TIME_LIMIT_SECONDS,
         )
 
-        result = solve(fleet, self.routes, depot, tariff, config, predictor=self.predictor)
+        try:
+            result = solve(fleet, _unique_block_ids(self.routes), depot, tariff, config,
+                           predictor=self.predictor)
+        except InputError as exc:
+            # Said on the page like any other reason there is no schedule.
+            return f"Input problems: {'; '.join(exc.problems)}", start_quarter
         self.result = result
         if result.summary is not None:
             # The portal's scenario table records the rate overrides it was given.
@@ -114,7 +134,7 @@ class ChargeOpt:
     def results_row(self):
         """The one-line run record the results view shows under 'Input Details'."""
         result = self.result
-        blocks = normalize_blocks(self.routes)
+        blocks = normalize_blocks(_unique_block_ids(self.routes))
         routes = pd.DataFrame({
             'block_id': blocks['block_id'],
             'block_startTime': blocks['start_q'],
