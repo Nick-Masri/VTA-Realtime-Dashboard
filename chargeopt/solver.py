@@ -72,6 +72,14 @@ class _Sizes:
     eff: float
     demand_rate: float  # $/kW charged per day of plan
     dt: float = DT
+    # Behind the meter. pv is kW per quarter of the clock day; storage is off
+    # when st_kwh or st_kw is 0. st_eta is one-way (sqrt of round trip).
+    pv: list = field(default_factory=lambda: [0.0] * WINDOW)
+    st_kwh: float = 0.0
+    st_kw: float = 0.0
+    st_eta: float = 1.0
+    st_e0: float = 0.0
+    st_floor: float = 0.0
 
 
 @dataclass
@@ -90,6 +98,8 @@ class Result:
     schedule: pd.DataFrame = field(default_factory=pd.DataFrame)
     assignments: pd.DataFrame = field(default_factory=pd.DataFrame)
     summary: Optional[dict] = None
+    # Per quarter: meter draw, solar used / available, storage in, out, held.
+    site: pd.DataFrame = field(default_factory=pd.DataFrame)
     objective: Optional[float] = None
     solve_seconds: float = 0.0
 
@@ -165,7 +175,7 @@ def _window_blocks(w0, departure, arrival, frozen):
 
 
 def _smooth(m, cost_expr, B, run, budget):
-    """Third pass: hold the found cost, minimise total variation of depot draw.
+    """Third pass: hold the found cost, minimise total variation of the meter.
 
     Lexicographic - the cost is capped at what the cost pass reached, so this
     only chooses among equally cheap plans (min sum |G_i - G_(i-1)|, linearised
@@ -176,7 +186,7 @@ def _smooth(m, cost_expr, B, run, budget):
     later = pyo.RangeSet(1, WINDOW - 1)
 
     def draw(i):
-        return sum(m.gridPowToB[b, i] for b in range(B))
+        return m.grid[i]
 
     kept = [(v, v.value) for v in m.component_data_objects(pyo.Var)]
     m.cost_cap = pyo.Constraint(expr=cost_expr <= found + 1e-5 * abs(found) + 1e-6)
@@ -197,7 +207,7 @@ def _smooth(m, cost_expr, B, run, budget):
 
 
 def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
-                  config: Config, frozen=0):
+                  config: Config, frozen=0, pv=None):
     """One rolling day. Returns the schedule, or None if nothing was found."""
     B, cap, floor = s.B, s.cap, s.floor
     pCB_ub, dt, eff = s.charger_kw, s.dt, s.eff
@@ -223,6 +233,17 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
     # Highest depot draw over the window, priced in the cost pass so the plan
     # flattens its own peak rather than only chasing cheap quarters.
     m.peak = pyo.Var(bounds=(0, s.grid_kw))
+
+    # The site behind the meter. What the meter sees (grid) is bus charging
+    # plus storage charging, less the solar used and the storage discharged.
+    # It cannot run backwards: solar the site cannot use is curtailed.
+    pv = list(pv) if pv is not None else [0.0] * WINDOW
+    st_kw = s.st_kw if s.st_kwh > 0 else 0.0
+    m.grid = pyo.Var(m.I, bounds=(0, s.grid_kw))
+    m.solar = pyo.Var(m.I, bounds=lambda m, i: (0, pv[i]))
+    m.st_in = pyo.Var(m.I, bounds=(0, st_kw))
+    m.st_out = pyo.Var(m.I, bounds=(0, st_kw))
+    m.st_e = pyo.Var(m.I, bounds=(s.st_floor, max(s.st_kwh, s.st_floor)))
 
     later = pyo.RangeSet(1, WINDOW - 1)
 
@@ -250,13 +271,23 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                                   m.powerCB[b, i] <= pCB_ub * m.chargerUse[b, i])
     m.charger_count = pyo.Constraint(m.I, rule=lambda m, i:
                                      sum(m.chargerUse[b, i] for b in m.B) <= s.chargers)
-    m.grid_total = pyo.Constraint(m.I, rule=lambda m, i:
-                                  sum(m.gridPowToB[b, i] for b in m.B) <= s.grid_kw)
+    m.meter = pyo.Constraint(m.I, rule=lambda m, i:
+                             m.grid[i] + m.solar[i] + m.st_out[i]
+                             == sum(m.gridPowToB[b, i] for b in m.B) + m.st_in[i])
+    # Stationary battery: same bookkeeping as a bus pack, and it must end the
+    # day holding what it started with, or the plan would drain it for free.
+    st_eta = s.st_eta
+    m.st_open = pyo.Constraint(expr=m.st_e[0] == s.st_e0)
+    m.st_balance = pyo.Constraint(later, rule=lambda m, i:
+                                  m.st_e[i] == m.st_e[i - 1]
+                                  + dt * (st_eta * m.st_in[i - 1] - m.st_out[i - 1] / st_eta))
+    m.st_close = pyo.Constraint(expr=m.st_e[WINDOW - 1]
+                                + dt * (st_eta * m.st_in[WINDOW - 1]
+                                        - m.st_out[WINDOW - 1] / st_eta) >= s.st_e0)
     # The depot is billed for what it draws; the pack receives eff of it.
     m.charger_supply = pyo.Constraint(m.B, m.I, rule=lambda m, b, i:
                                       m.powerCB[b, i] == eff * m.gridPowToB[b, i])
-    m.peak_def = pyo.Constraint(m.I, rule=lambda m, i:
-                                sum(m.gridPowToB[b, i] for b in m.B) <= m.peak)
+    m.peak_def = pyo.Constraint(m.I, rule=lambda m, i: m.grid[i] <= m.peak)
 
     returns_at = {}
     departs_at = {}
@@ -287,6 +318,9 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
             need = sum(energy[(b, r)] * m.assignment[b, r]
                        for r in departs_at.get(i, []))
             m.route_requirement.add(m.eB[b, i] >= floor[b] + need)
+    for i in range(frozen):
+        m.opening.add(m.st_in[i] == 0)
+        m.opening.add(m.st_out[i] == 0)
 
     m.coverage = pyo.ConstraintList()
     for b in range(B):
@@ -305,8 +339,7 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                                           sum(m.assignment[b, r] for r in m.R) <= 1)
         m.full_coverage = pyo.Constraint(expr=sum(m.unserved[r] for r in runnable) == 0)
 
-    energy_cost = dt * sum(prices[i] * sum(m.gridPowToB[b, i] for b in range(B))
-                           for i in range(WINDOW))
+    energy_cost = dt * sum(prices[i] * m.grid[i] for i in range(WINDOW))
     m.coverage_obj = pyo.Objective(
         expr=sum(m.unserved[r] for r in runnable) if runnable else 0,
         sense=pyo.minimize)
@@ -338,6 +371,12 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
             m.charging[b].set_value(0)
             for r in runnable:
                 m.assignment[b, r].set_value(0)
+        for i in range(WINDOW):
+            m.grid[i].set_value(0)
+            m.solar[i].set_value(0)
+            m.st_in[i].set_value(0)
+            m.st_out[i].set_value(0)
+            m.st_e[i].set_value(s.st_e0)
         for r in runnable:
             m.unserved[r].set_value(1)
 
@@ -383,24 +422,30 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                          'eB': pyo.value(m.eB[b, i]),
                          'chargerUse': pyo.value(m.chargerUse[b, i])})
 
-    energy_spend = dt * sum(prices[i] * sum(pyo.value(m.gridPowToB[b, i]) for b in range(B))
-                            for i in range(WINDOW))
+    meter = [max(0.0, pyo.value(m.grid[i])) for i in range(WINDOW)]
+    energy_spend = dt * sum(prices[i] * meter[i] for i in range(WINDOW))
     # The meter's peak, from the draw itself. m.peak is only an upper bound on
     # it: when the demand charge is not priced nothing pulls it down, and it
     # was reported as the grid limit.
-    peak_kw = max(sum(pyo.value(m.gridPowToB[b, i]) for b in range(B))
-                  for i in range(WINDOW))
+    peak_kw = max(meter)
+    site = [{'time': w0 + i, 'grid_kw': meter[i],
+             'solar_kw': pyo.value(m.solar[i]), 'solar_available_kw': pv[i],
+             'storage_in_kw': pyo.value(m.st_in[i]), 'storage_out_kw': pyo.value(m.st_out[i]),
+             'storage_kwh': pyo.value(m.st_e[i])} for i in range(WINDOW)]
 
     return {
         'rows': rows,
+        'site': site,
         'end_soc': {b: pyo.value(m.eB[b, WINDOW - 1]) / cap[b] for b in range(B)},
         'served': {r: [b for b in range(B) if pyo.value(m.assignment[b, r]) > 0.5]
                    for r in runnable},
         'unserved': [r for r in runnable if pyo.value(m.unserved[r]) > 0.5],
         'energy_cost': energy_spend,
         'peak_kw': peak_kw,
-        'energy_kwh': dt * sum(pyo.value(m.gridPowToB[b, i])
-                               for b in range(B) for i in range(WINDOW)),
+        # Energy bought from the grid; solar used is reported beside it.
+        'energy_kwh': dt * sum(meter),
+        'solar_kwh': dt * sum(row['solar_kw'] for row in site),
+        'solar_available_kwh': dt * sum(pv),
         'cost': energy_spend + s.demand_rate * peak_kw,
         'optimal': optimal,
     }
@@ -427,6 +472,8 @@ def _steady(window_stats, service):
         'energy_cost_day': energy_cost / len(days) if days else 0.0,
         'energy_kwh': sum(d['energy_kwh'] for d in days),
         'peak_kw': max((d['peak_kw'] for d in days), default=0.0),
+        'solar_kwh': sum(d.get('solar_kwh', 0.0) for d in days),
+        'solar_available_kwh': sum(d.get('solar_available_kwh', 0.0) for d in days),
     }
 
 
@@ -467,6 +514,11 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
     sizes = _Sizes(B=B, cap=cap, floor=floor, charger_kw=depot.charger_kw,
                    grid_kw=depot.grid_kw, chargers=depot.chargers,
                    eff=depot.charger_efficiency, demand_rate=demand_rate)
+    if depot.has_storage:
+        sizes.st_kwh, sizes.st_kw = depot.storage_kwh, depot.storage_kw
+        sizes.st_eta = depot.storage_efficiency ** 0.5
+        sizes.st_e0 = depot.storage_kwh * depot.storage_soc
+        sizes.st_floor = depot.storage_kwh * depot.storage_reserve
 
     block_labels = blocks['block_id'].tolist()
     departure = blocks['start_q'].to_numpy()
@@ -515,8 +567,10 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
 
     days = int(config.horizon_days)
     prices = list(tariff.prices) * (days + 2)
+    solar = depot.solar_profile * (days + 2)
+    sizes.pv = depot.solar_profile
 
-    schedule, assignments = [], []
+    schedule, assignments, site = [], [], []
     missed = {}
     asked = 0
     cost = 0.0
@@ -537,14 +591,17 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
         left = limit - (time.time() - began)
         budget = max(left / (days - day), 10)
         out = _solve_window(w0, soc, placed, energy, prices[w0:w0 + WINDOW], budget,
-                            sizes, config, frozen)
+                            sizes, config, frozen, pv=solar[w0:w0 + WINDOW])
         if out is None:
             return failed(f"No schedule found for day {day + 1} within {limit:g}s")
 
         schedule.extend(out['rows'])
         cost += out['cost']
         window_stats.append({'offered': len(placed), 'energy_cost': out['energy_cost'],
-                             'energy_kwh': out['energy_kwh'], 'peak_kw': out['peak_kw']})
+                             'energy_kwh': out['energy_kwh'], 'peak_kw': out['peak_kw'],
+                             'solar_kwh': out['solar_kwh'],
+                             'solar_available_kwh': out['solar_available_kwh']})
+        site.extend(out['site'])
         all_optimal = all_optimal and out['optimal']
         windows.append((w0, frozen, placed, out['served']))
         soc = out['end_soc']
@@ -606,6 +663,9 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
             'demand_per_kw': demand_month,
             'basis': config.consumption_mode,
             'tariff': {'name': tariff.name},
+            'solar_kwh_day': DT * sum(depot.solar_profile),
+            'storage_kwh': depot.storage_kwh if depot.has_storage else 0.0,
+            'storage_kw': depot.storage_kw if depot.has_storage else 0.0,
         },
         'covered': asked - unfilled,
         'asked': asked,
@@ -618,6 +678,9 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
             'energy_kwh': opt['energy_kwh'],
             'cost_per_kwh': rate(opt['energy_cost'], opt['energy_kwh']),
             'monthly': monthly(opt),
+            'solar_kwh': opt['solar_kwh'],
+            'solar_used_pct': (100 * opt['solar_kwh'] / opt['solar_available_kwh']
+                               if opt['solar_available_kwh'] > 0 else None),
         },
         'baseline': {
             'energy_cost_day': bas['energy_cost_day'],
@@ -625,6 +688,7 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
             'energy_kwh': bas['energy_kwh'],
             'cost_per_kwh': rate(bas['energy_cost'], bas['energy_kwh']),
             'monthly': monthly(bas),
+            'solar_kwh': bas['solar_kwh'],
         },
     }
     saved = summary['baseline']['monthly'] - summary['optimized']['monthly']
@@ -653,6 +717,7 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
                                                  'eB', 'chargerUse']),
         assignments=pd.DataFrame(assignments, columns=['day', 'bus', 'route', 'assignment']),
         summary=summary,
+        site=pd.DataFrame(site),
         objective=cost,
         solve_seconds=solve_seconds,
     )

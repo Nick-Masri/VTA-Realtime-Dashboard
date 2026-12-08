@@ -15,6 +15,12 @@ One asymmetry is worth stating rather than hiding: this fills every pack to
 target. Uncontrolled charging therefore buys more energy as well as buying it
 at worse moments, so both kWh delivered and cost are reported and the two
 should be read together.
+
+Solar and storage, when the depot has them, are given to this policy too, so
+the saving is what scheduling adds, not what owning the hardware does. Solar
+offsets whatever is charging at the moment. The battery runs the usual
+self-consumption rule: it stores solar the buses are not using and discharges
+into the depot's load whenever there is any, down to its reserve.
 """
 
 
@@ -28,6 +34,9 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
     dt, eff, demand_rate = sizes.dt, sizes.eff, sizes.demand_rate
 
     eB = {b: eB_max[b] * soc_at_start[b] for b in range(B)}
+    pv = sizes.pv
+    st_on = sizes.st_kwh > 0 and sizes.st_kw > 0
+    st_e, st_eta = sizes.st_e0, sizes.st_eta
     # Rated draw per charger at the meter, and how many the feeder can carry.
     per_charger_draw = pCB_ub / eff
     concurrent = max(1, min(numChargers, int(gridKWH // per_charger_draw)))
@@ -40,7 +49,7 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
     per_window = []
 
     for w0, frozen, placed, served in windows:
-        day = {'energy_cost': 0.0, 'energy_kwh': 0.0, 'peak_kw': 0.0}
+        day = {'energy_cost': 0.0, 'energy_kwh': 0.0, 'peak_kw': 0.0, 'solar_kwh': 0.0}
         per_window.append(day)
         drops = {}
         busy = {}
@@ -69,6 +78,21 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
                 to_pack = min(pCB_ub, (eB_max[b] - eB[b]) / dt)
                 eB[b] += to_pack * dt
                 draw += to_pack / eff
+
+            sun = pv[(w0 + i) % len(pv)]
+            solar = min(sun, draw)
+            draw -= solar
+            if st_on:
+                if sun > solar:
+                    store = min(sizes.st_kw, sun - solar,
+                                (sizes.st_kwh - st_e) / (st_eta * dt))
+                    st_e += st_eta * store * dt
+                elif draw > 0:
+                    give = min(sizes.st_kw, draw, (st_e - sizes.st_floor) * st_eta / dt)
+                    give = max(give, 0.0)
+                    st_e -= give / st_eta * dt
+                    draw -= give
+            day['solar_kwh'] += dt * solar
 
             energy_cost += dt * prices[w0 + i] * draw
             energy_kwh += dt * draw
