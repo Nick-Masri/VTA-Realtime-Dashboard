@@ -5,7 +5,7 @@
   "startTimeNum": 85,
   "summary": {
     "demand_charge_per_kw": 20.0,
-    "consumption": "consumption model, upper 90% interval (about the 95% consumption level)",
+    "consumption": "2.5 kWh/mile, flat - no consumption model was supplied",
     "proved": true,
     "gap": 0.03,
     "scenario": {
@@ -21,21 +21,21 @@
     "asked": 10,
     "service_days": 2,
     "optimized": {
-      "energy_cost_day": 337.32676783687555,
-      "peak_kw": 115.30025963500968,
-      "energy_kwh": 2833.0622589696463,
-      "cost_per_kwh": 0.23813579582932115,
-      "monthly": 12425.80822780646
+      "energy_cost_day": 297.3537186338524,
+      "peak_kw": 103.98044754063748,
+      "energy_kwh": 2542.5531914893636,
+      "cost_per_kwh": 0.23390166988771635,
+      "monthly": 11000.220509828321
     },
     "baseline": {
-      "energy_cost_day": 598.9240777389557,
+      "energy_cost_day": 561.5507765957448,
       "peak_kw": 208.51063829787236,
-      "energy_kwh": 2833.0622589696454,
-      "cost_per_kwh": 0.4228103888947206,
-      "monthly": 22137.93509812612
+      "energy_kwh": 2542.5531914893636,
+      "cost_per_kwh": 0.4417219497907947,
+      "monthly": 21016.73606382979
     },
-    "monthly_saving": 9712.12687031966,
-    "monthly_saving_pct": 43.870970021688024
+    "monthly_saving": 10016.51555400147,
+    "monthly_saving_pct": 47.659710449711966
   },
   "results_row": {
     "case_name": "demo_as-built",
@@ -45,9 +45,9 @@
     "chargerPower": 49.0,
     "routes": "  block_id  block_startTime  block_endTime  Mileage\n0    22-04               23             55     96.0\n1    23-11               25             58     88.0\n2    55-02               27             61    112.0\n3    60-07               30             64    104.0\n4   522-03               36             70     78.0",
     "gridMaxPower": 500.0,
-    "obj_val": 828.3872151870974,
-    "sol_time": 7.77,
+    "obj_val": 733.3480339885548,
+    "sol_time": 300.35,
     "date": "12/07/2026"
   },
-  "built_at": "2026-12-07 17:37"
+  "built_at": "2026-12-07 18:11"
 }
