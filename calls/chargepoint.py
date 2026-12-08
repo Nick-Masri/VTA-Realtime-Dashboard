@@ -43,6 +43,18 @@ def chargepoint_client():
     client = Client(url, wsse=wsse, transport=transport)
     return client
 
+def _client():
+    """The zeep client, or None if it cannot be built.
+
+    Building it fetches the WSDL, so an unreachable host or a bad account fails
+    here, before any per-station try; callers then fall back to the mock."""
+    try:
+        return chargepoint_client()
+    except Exception:
+        _demo_notice('client')
+        return None
+
+
 def chargepoint_locations():
     addresses = {
         # station 1-4
@@ -69,7 +81,9 @@ def chargepoint_active_sessions():
         return mock_active_sessions()
 
     (addresses, station_ids) = chargepoint_locations()
-    client = chargepoint_client()
+    client = _client()
+    if client is None:
+        return mock_active_sessions()
     df = pd.DataFrame()
     for name, station_id in station_ids.items():
         queryString = {
@@ -110,7 +124,9 @@ def chargepoint_past_sessions(start_date, end_date):
         return mock_past_sessions(start_date, end_date)
 
     (addresses, station_ids) = chargepoint_locations()
-    client = chargepoint_client()
+    client = _client()
+    if client is None:
+        return mock_past_sessions(start_date, end_date)
     df = pd.DataFrame()
     for name, station_id in station_ids.items():
         queryString = {
@@ -138,7 +154,9 @@ def chargepoint_stations():
         _demo_notice('no credentials')
         return mock_stations()
 
-    client = chargepoint_client()
+    client = _client()
+    if client is None:
+        return mock_stations()
     usageSearchQuery = {
         'stationModel': 'CPE250C-500-CCS1-CHD',
     }

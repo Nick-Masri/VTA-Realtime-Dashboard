@@ -64,12 +64,9 @@ def test_boots_with_no_secrets(fresh_app):
     _assert_healthy_page(at)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Bug: calls/chargepoint.py builds the zeep Client (which fetches the WSDL) "
-    "in chargepoint_client(), outside the try in chargepoint_active_sessions. "
-    "With ChargePoint credentials set and the host unreachable, the "
-    "ConnectionError crashes the Dashboard instead of falling back to the mock."))
 def test_boots_with_every_secret_set_and_no_network(fresh_app):
+    # Regression: building the zeep Client fetches the WSDL, and that used to
+    # sit outside the try, so an unreachable ChargePoint crashed the Dashboard.
     at = fresh_app(DUMMY_SECRETS)
     at.run()
     _assert_healthy_page(at)
