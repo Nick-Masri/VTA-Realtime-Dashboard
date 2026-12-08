@@ -276,7 +276,9 @@ def opt_form():
         df = df.sort_values('transmission_hrs', ascending=True)
         df = df[['vehicle', 'soc', 'status', 'last_seen']]
         df['Select'] = df.apply(lambda row: True if row['status'] != 'Offline' else False, axis=1)
-        column_config = data.dash_column_config
+        # A copy: the entries below are this table's, and the shared dict also
+        # drives the Dashboard.
+        column_config = dict(data.dash_column_config)
         column_config['last_seen'] = st.column_config.TextColumn("Time Offline", disabled=True)
         column_config['status'] = st.column_config.SelectboxColumn("Status", 
                                                                     options=['Idle', 'Charging',],

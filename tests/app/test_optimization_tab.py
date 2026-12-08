@@ -76,12 +76,8 @@ def test_two_demo_runs_are_compared(fresh_app):
     assert any("Scenarios compared" in md.value for md in at.markdown)
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Bug 1c-4: opt_form assigns data.dash_column_config to a local and then "
-    "overwrites its 'soc', 'status' and 'last_seen' entries, so the module-wide "
-    "Dashboard config turns 'soc' from a progress bar into a text column for "
-    "every later rerun."))
 def test_opt_form_leaves_shared_column_config_alone(opt_app):
+    # Regression for bug 1c-4: opt_form used to edit the shared Dashboard config.
     import data
 
     assert data.dash_column_config["soc"]["type_config"]["type"] == "progress"
