@@ -55,6 +55,7 @@ def is_partial(status):
         or 'no bus available' in text
         or 'no bus for' in text
         or 'beyond range' in text
+        or 'not planned' in text
         or text.startswith('Stopped')
         or text.startswith('Schedule found')
     )
@@ -465,6 +466,16 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
         return failed(f"Below the {config.reserve_fraction:.0%} reserve at start: "
                       f"{', '.join(too_low)}")
 
+    # A block still out when the operating day turns over fits no window, so
+    # it is never offered. Say so: otherwise the status would read "all
+    # covered" for an agency whose owl service was never planned.
+    fits = _window_blocks(day_start, departure, arrival, 0)
+    crossing = [block_labels[r] for r in range(len(departure)) if r not in fits]
+    if crossing:
+        excluded_note += (f" - not planned, out across the {quarter_clock(day_start)} "
+                          f"start of the operating day (move day_start): "
+                          f"{', '.join(crossing)}")
+
     days = int(config.horizon_days)
     prices = list(tariff.prices) * (days + 2)
 
@@ -585,7 +596,10 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
                                      if summary['baseline']['monthly'] > 0 else 0.0)
 
     if unfilled:
-        per_day = '; '.join(f"day {d}: {', '.join(missed[d])}" for d in sorted(missed))
+        # Calendar days are 0-based internally; reported 1-based, as in
+        # assignment_table().
+        per_day = '; '.join(f"day {d + 1}: {', '.join(missed[d])}"
+                            for d in sorted(missed))
         covered = (f" - covered {asked - unfilled} of {asked} block-days, "
                    f"no bus for {per_day}")
     else:

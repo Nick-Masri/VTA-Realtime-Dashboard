@@ -126,15 +126,14 @@ def test_window_blocks_frozen_excludes_earlier_departures():
     assert _window_blocks(DAY_START, [24, 42], [56, 60], 28) == {1: (29, 47)}
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "BUG: a block that crosses the 03:00 operating-day boundary is dropped by "
-    "_window_blocks and never mentioned: the status reads 'all N block-days "
-    "covered' while the block was never offered (only beyond-range blocks are "
-    "reported). An agency with owl service would be told everything is covered."))
+# Was a strict xfail: a block out across 03:00 was dropped silently and the
+# status read "all covered".
 def test_block_that_fits_no_window_is_reported(runs):
     r = runs['owl']
     assert r.solved
-    assert 'owl' in r.status
+    assert 'not planned' in r.status and 'owl' in r.status
+    assert 'no bus for' not in r.status
+    assert is_partial(r.status)
 
 
 # --------------------------------------------------------------------------- end-of-horizon SOC
@@ -200,10 +199,7 @@ def test_one_bus_two_overlapping_blocks_is_partial_not_infeasible(runs):
     assert table['bus_id'].isna().sum() == 1
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "BUG: the 'no bus for day N' status uses the 0-based calendar index, so a "
-    "one-day plan reads 'no bus for day 0: b1'. assignment_table() reports the "
-    "same block-day as day 1."))
+# Was a strict xfail: the status used the 0-based calendar day.
 def test_partial_status_names_the_day_one_based(runs):
     r = runs['partial']
     missing = r.assignment_table().query('bus_id.isna()', engine='python')
