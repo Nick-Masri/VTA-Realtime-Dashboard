@@ -54,9 +54,6 @@ def test_start_time_reaches_the_config_without_solving(case):
     assert loaded.config.start_time == '10:00' and loaded.config.time_limit_s == 12
 
 
-@pytest.mark.xfail(strict=True, raises=ValueError,
-                   reason="cli._load assigns --start-time after Config validation, so a bad "
-                          "value escapes as a ValueError traceback instead of exit 2")
 def test_bad_start_time_exits_2(case, tmp_path, capsys):
     assert main(['run', str(case), '--out', str(tmp_path / 'o'),
                  '--start-time', '25:99']) == 2

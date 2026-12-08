@@ -10,6 +10,7 @@ Exit status: 0 solved, 1 no schedule found, 2 bad input.
 from __future__ import annotations
 
 import argparse
+import dataclasses
 import json
 import os
 import sys
@@ -21,10 +22,15 @@ from chargeopt.inputs import InputError, load_case
 
 def _load(folder, args):
     case = load_case(folder)
+    overrides = {}
     if getattr(args, 'time_limit', None):
-        case.config.time_limit_s = args.time_limit
+        overrides['time_limit_s'] = args.time_limit
     if getattr(args, 'start_time', None):
-        case.config.start_time = args.start_time
+        overrides['start_time'] = args.start_time
+    if overrides:
+        # replace() re-runs Config validation, so a bad flag is an InputError
+        # (exit 2) like a bad config.yml, not a traceback.
+        case.config = dataclasses.replace(case.config, **overrides)
     return case
 
 
