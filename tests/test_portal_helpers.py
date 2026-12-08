@@ -21,8 +21,5 @@ def test_convert_block_time_noon_and_midnight_edges():
     assert convert_block_time('1159P').strftime('%H:%M') == '23:59'
 
 
-@pytest.mark.xfail(strict=True, raises=IndexError,
-                   reason="convert_block_time('') raises IndexError instead of returning None "
-                          "(time_str[-1] on an empty string)")
 def test_convert_block_time_empty_string_is_invalid_not_a_crash():
     assert convert_block_time('') is None

@@ -13,7 +13,7 @@ def convert_time_index(time_index):
 def convert_block_time(time):
     time_str = str(time)
     # Extract hour and minute parts
-    if time_str[-1] in ['A', 'P', 'X']:
+    if time_str and time_str[-1] in ['A', 'P', 'X']:
         hour_minute = time_str[:-1]
         am_pm = time_str[-1]
     else:
