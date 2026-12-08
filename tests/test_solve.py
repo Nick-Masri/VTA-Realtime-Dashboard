@@ -1,4 +1,6 @@
+import subprocess
 import sys
+from pathlib import Path
 
 import pandas as pd
 import pytest
@@ -14,7 +16,14 @@ def solved():
 
 
 def test_no_streamlit_needed():
-    assert 'streamlit' not in sys.modules
+    # In a fresh interpreter: in the app job, collecting tests/app imports
+    # Streamlit into this process, so checking sys.modules here would depend
+    # on test order rather than on chargeopt.
+    code = ("import sys, chargeopt, chargeopt.solver, chargeopt.cli; "
+            "assert 'streamlit' not in sys.modules, 'chargeopt imported streamlit'")
+    done = subprocess.run([sys.executable, '-c', code], cwd=Path(__file__).parents[1],
+                          capture_output=True, text=True, timeout=120)
+    assert done.returncode == 0, done.stderr
 
 
 def test_small_instance_solves_and_covers_every_block(solved):
