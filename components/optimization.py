@@ -5,11 +5,11 @@ from calls.supa_select import supabase_blocks
 from calls.chargepoint import chargepoint_stations
 import data
 import pandas as pd
-import yaml
 
 from chargeopt import demo
 from chargeopt.helpers import TARIFF
-from chargeopt.optimization import ChargeOpt, is_partial, is_solved
+from chargeopt.optimization import (ChargeOpt, is_partial, is_solved, load_config,
+                                    one_charge_blocks)
 from chargeopt.helpers import time_to_quarter
 import os
 
@@ -131,8 +131,7 @@ def show_schedule(twodim_df, assignment_df, selected_blocks, coach_of, eb_max):
 
 @st.cache_data(show_spinner=False)
 def _config_defaults():
-    with open(os.path.join(os.getcwd(), 'chargeopt', 'config.yml')) as handle:
-        return yaml.safe_load(handle)
+    return load_config()
 
 
 def scenario_controls():
@@ -277,11 +276,14 @@ def opt_form():
         df = df.sort_values('transmission_hrs', ascending=True)
         df = df[['vehicle', 'soc', 'status', 'last_seen']]
         df['Select'] = df.apply(lambda row: True if row['status'] != 'Offline' else False, axis=1)
-        column_config = data.dash_column_config
+        # A copy: the entries below are this table's, and the shared dict also
+        # drives the Dashboard.
+        column_config = dict(data.dash_column_config)
         column_config['last_seen'] = st.column_config.TextColumn("Time Offline", disabled=True)
         column_config['status'] = st.column_config.SelectboxColumn("Status", 
                                                                     options=['Idle', 'Charging',],
                                                                     disabled=False)
+        default_buses = df.loc[df['Select'], 'vehicle'].tolist()
         df['soc'] = df['soc'].astype(int).astype(str) + '%'
         column_config['soc'] = st.column_config.TextColumn("State of Charge", disabled=False)
         edited_buses_df = st.data_editor(df, hide_index=True, column_config=column_config,
@@ -324,9 +326,17 @@ def opt_form():
         # drop nans
         blocks = blocks.dropna(axis=1)
 
-        # Offer every block. The optimizer decides which are worth running when
-        # there are more blocks than buses to run them.
-        blocks['Select'] = True
+        # Tick blocks a bus could run on one depot charge, at most one per
+        # available bus (shortest first), since a bus runs one block a day.
+        # Longer ones stay listed but unticked: offered, they only come back as
+        # "beyond range" or "no bus", which reads as a failure rather than as
+        # the finding it is. Ticking more is still allowed.
+        runnable = pd.Series(one_charge_blocks(default_buses, blocks['Mileage'].tolist()),
+                             index=blocks.index)
+        within_fleet = runnable & (runnable.cumsum() <= len(default_buses))
+        blocks['Select'] = within_fleet
+        spare = int((runnable & ~within_fleet).sum())
+        too_long = blocks.loc[~runnable, 'Mileage']
         
         edited_blocks_df = st.data_editor(blocks, hide_index=True, use_container_width=True,
                     column_config={
@@ -354,6 +364,20 @@ def opt_form():
                             )},
                         column_order=['Select', 'id', 'block_id', 'block_startTime', 'block_endTime', 'Mileage'],
                         num_rows="dynamic")
+        if spare:
+            st.caption(
+                f"{spare} more blocks are runnable than the {len(default_buses)} buses "
+                f"available can cover - each bus runs one block a day - so the "
+                f"longest are left unticked."
+            )
+        if len(too_long):
+            st.caption(
+                f"{len(too_long)} blocks ({too_long.min():.0f}-{too_long.max():.0f} mi) "
+                f"need more than a {_config_defaults()['ebMaxKwh']} kWh pack can give "
+                f"above its 20% reserve on one charge, so they are left unticked. "
+                f"They need on-route charging or a mid-day swap; tick them to see "
+                f"the planner screen them out."
+            )
 
         st.write("# Chargers ")
         chargers_df = chargepoint_stations()
@@ -421,9 +445,8 @@ def opt_form():
             selected_blocks['block_id'] = selected_blocks['block_id'].astype(str)
             selected_chargers = selected_chargers[['stationName']]
 
-            # init_routes rewrites the frame it is given, turning the block
-            # clock times into quarter indices, so the display copies keep
-            # their own.
+            # The display copies stay as they are; the solver normalizes its
+            # own.
             run_scenario = dict(scenario)
             run_scenario['numChargers'] = (len(selected_chargers)
                                            + run_scenario.pop('extra_chargers'))
@@ -441,7 +464,10 @@ def opt_form():
             st.session_state['results'] = results
             st.session_state['startTimeNum'] = startTimeNum
             st.session_state['summary'] = opt.summary
-            st.session_state['artifacts'] = None
+            # The tables come straight from the solve rather than being read
+            # back from chargeopt/outputs, which a second session could have
+            # overwritten in between.
+            st.session_state['artifacts'] = opt.artifacts()
             st.session_state['buses'] = selected_buses
             st.session_state['blocks'] = selected_blocks
             st.session_state['chargers'] = selected_chargers

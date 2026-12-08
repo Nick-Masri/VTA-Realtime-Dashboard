@@ -8,6 +8,7 @@ import streamlit as st
 from scipy.stats import t
 
 from calls.visual_crossing import get_todays_weather
+from chargeopt.mapie import features
 
 warnings.filterwarnings("ignore", category=UserWarning)
 
@@ -23,14 +24,9 @@ def load_model():
 
 
 def _features(coach, miles, weather, today):
-    """Feature order the model was trained on. Block id is not an input -
-    a block only enters the model through its mileage."""
-    return [
-        weather['cloudcover'], coach, weather['humidity'], miles,
-        weather['visibility'], weather['winddir'], weather['windspeed'],
-        weather['feelslikemin'], weather['solarradiation'], weather['precipcover'],
-        today.month, today.day,
-    ]
+    """Feature order the model was trained on - kept in chargeopt.mapie so the
+    portal and the standalone package cannot drift apart."""
+    return features(coach, miles, weather, today)
 
 
 def _spread(pred, low, high, percent):

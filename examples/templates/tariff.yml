@@ -1,0 +1,17 @@
+# Electricity tariff for a typical service day. Prices in $/kWh, applied to
+# every day of the plan.
+name: My utility TOU-EV
+# $ per kW of the highest 15-minute draw in the billing month. Usually the
+# bigger half of a depot's bill - take it from the actual rate schedule.
+demand_charge_per_kw: 20.0
+
+# Either periods (first match wins; end is exclusive; may wrap midnight) ...
+periods:
+  - {start: "16:00", end: "21:00", price: 0.45}   # on-peak
+  - {start: "09:00", end: "14:00", price: 0.12}   # super off-peak
+default_price: 0.25                               # everything else
+
+# ... or 24 hourly prices from midnight, instead of periods:
+# hourly: [0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25, 0.25,
+#          0.12, 0.12, 0.12, 0.12, 0.12, 0.25, 0.25,
+#          0.45, 0.45, 0.45, 0.45, 0.45, 0.25, 0.25, 0.25]

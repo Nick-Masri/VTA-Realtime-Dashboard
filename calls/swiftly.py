@@ -9,7 +9,14 @@ from calls import demo_state
 def swiftly_call_active_blocks():
     # Fetch data from API
     url = "https://api.goswift.ly/real-time/vta/active-blocks"
-    headers = {"Authorization": st.secrets["SWIFTLY_AUTH"]}
+    try:
+        token = st.secrets["SWIFTLY_AUTH"]
+    except Exception:
+        # No key configured (no secrets file, or the key missing from it).
+        # Same fallback as a failed request, without calling the API; not
+        # noted as an issue, as with ChargePoint's missing credentials.
+        return pd.DataFrame()
+    headers = {"Authorization": token}
 
     try:
         response = requests.get(url, headers=headers, timeout=15)

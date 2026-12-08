@@ -9,43 +9,45 @@
     "proved": true,
     "gap": 0.03,
     "scenario": {
+      "peak_priced": true,
       "chargers": 4,
-      "charger_kw": 49,
-      "grid_kw": 500,
+      "charger_kw": 49.0,
+      "grid_kw": 500.0,
       "demand_per_kw": 20.0,
       "basis": "interval",
       "tariff": {}
     },
     "covered": 10,
     "asked": 10,
+    "service_days": 2,
     "optimized": {
-      "energy_cost_day": 221.8961197966474,
-      "peak_kw": 116.44234976557381,
-      "energy_kwh": 2833.5328136851617,
-      "cost_per_kwh": 0.2349322923577436,
-      "monthly": 8985.7305892109
+      "energy_cost_day": 337.32676783687555,
+      "peak_kw": 115.30025963500968,
+      "energy_kwh": 2833.0622589696463,
+      "cost_per_kwh": 0.23813579582932115,
+      "monthly": 12425.80822780646
     },
     "baseline": {
-      "energy_cost_day": 453.98098226701853,
+      "energy_cost_day": 598.9240777389557,
       "peak_kw": 208.51063829787236,
-      "energy_kwh": 3568.426430706433,
-      "cost_per_kwh": 0.3816648523510221,
-      "monthly": 17789.642233968003
+      "energy_kwh": 2833.0622589696454,
+      "cost_per_kwh": 0.4228103888947206,
+      "monthly": 22137.93509812612
     },
-    "monthly_saving": 8803.911644757103,
-    "monthly_saving_pct": 49.488975264194394
+    "monthly_saving": 9712.12687031966,
+    "monthly_saving_pct": 43.870970021688024
   },
   "results_row": {
-    "case_name": "chargeopt_09-22-2026_21-05-52",
+    "case_name": "demo_as-built",
     "numBuses": 6,
-    "ebMaxKwh": 440,
+    "ebMaxKwh": 440.0,
     "numChargers": 4,
     "chargerPower": 49.0,
     "routes": "  block_id  block_startTime  block_endTime  Mileage\n0    22-04               23             55     96.0\n1    23-11               25             58     88.0\n2    55-02               27             61    112.0\n3    60-07               30             64    104.0\n4   522-03               36             70     78.0",
     "gridMaxPower": 500.0,
-    "obj_val": 820.9448257440406,
-    "sol_time": 7.98,
-    "date": "09/22/2026"
+    "obj_val": 828.3872151870974,
+    "sol_time": 7.77,
+    "date": "12/07/2026"
   },
-  "built_at": "2026-09-22 21:06"
+  "built_at": "2026-12-07 17:37"
 }

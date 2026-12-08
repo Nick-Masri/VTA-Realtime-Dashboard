@@ -13,7 +13,7 @@ def convert_time_index(time_index):
 def convert_block_time(time):
     time_str = str(time)
     # Extract hour and minute parts
-    if time_str[-1] in ['A', 'P', 'X']:
+    if time_str and time_str[-1] in ['A', 'P', 'X']:
         hour_minute = time_str[:-1]
         am_pm = time_str[-1]
     else:
@@ -23,8 +23,9 @@ def convert_block_time(time):
     if am_pm == 'X':
         am_pm = 'A'
 
-    # Create 24-hour format string
-    time_24 = hour_minute + ('PM' if am_pm == 'P' else 'AM')
+    # Zero-pad to HHMM: %I reads two digits when it can, so '118' parsed as
+    # 11:08 rather than 1:18 and turned afternoon blocks into 24-hour ones.
+    time_24 = hour_minute.zfill(4) + ('PM' if am_pm == 'P' else 'AM')
 
     # Parse and format the time
     try:
