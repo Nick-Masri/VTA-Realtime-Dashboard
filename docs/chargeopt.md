@@ -152,8 +152,12 @@ plan chose. Two things differ, and both are reported:
 - **How much** is bought. Charge-on-arrival fills every pack. The plan charges
   only to its end-of-horizon target.
 
-The monthly figures assume the planned days repeat for 30 days, with the
-demand charge billed once on the highest peak.
+The monthly figures are 30 × an average **service day** (a day offered the
+full set of blocks) plus the demand charge, billed once on the highest metered
+15-minute peak. A first day with no service left on it, such as a plan built
+late in the evening, is not averaged in; `summary.service_days` says how many
+days the figures rest on. See *Monthly bill* in
+[optimization.md](optimization.md).
 
 ## Known limits
 

@@ -232,6 +232,37 @@ buys more energy *as well as* buying it at worse moments. Both kWh delivered and
 the rate paid per kWh are surfaced, and the rate is the like-for-like number —
 it is what the time-of-use shifting earns on its own.
 
+## Monthly bill
+
+The summary prices a month as **30 × the cost of an average service day plus
+the demand charge on the highest peak drawn on a service day**:
+
+```
+monthly = 30 * energy_cost_day + demandChargePerKw * peak_kw
+```
+
+A **service day** is an operating-day window offered the full set of blocks —
+the most any window in the plan was offered. Days with less on them are left
+out of every per-day figure (`energy_cost_day`, `peak_kw`, `energy_kwh`,
+`cost_per_kwh`) and counted in `summary.service_days`. The usual case is the
+first day: a plan built at 21:00 has its first window almost entirely frozen,
+with every pull-out already past, so it charges nothing. Averaging that empty
+day in understated the demo's daily energy cost by a third (three windows, one
+of them $0) and the monthly bill with it. A repeatable day is what an agency
+pays thirty times a month, so that is the basis. Each window ends with every
+bus at least as charged as it began (see *Terminal condition*), so a
+service day is a closed cycle that genuinely repeats.
+
+The baseline is priced on the same service days, except its first one if
+another is available: charge-on-arrival's first simulated day also refills
+every pack from the opening state of charge, a one-off catch-up that would
+flatter the saving. From the next day it starts full, which is its steady
+state.
+
+`peak_kw` is the **metered** peak: the highest 15-minute grid draw. When the
+demand charge is zero the optimizer's `peak` variable is unpriced and free to
+sit anywhere above the draw, so it is never reported directly.
+
 ## How it is solved
 
 ### Rolling horizon, one day at a time
@@ -311,7 +342,8 @@ Honest list of what the model does *not* currently capture:
   running two blocks in a day.
 - **The demand charge is a flat $/kW on the horizon peak.** Real tariffs often
   distinguish on-peak from any-time demand and measure over 15-minute intervals
-  within a billing month; this prices one peak over a three-day plan.
+  within a billing month; this prices the highest peak over the plan's service
+  days.
 - **Chargers are identical and interchangeable**, modelled as a count.
 - **No CC/CV taper**, temperature effect, or battery degradation; a pack accepts
   rated power at any state of charge.
