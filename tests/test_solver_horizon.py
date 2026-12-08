@@ -178,13 +178,8 @@ def test_unpriced_plan_does_not_beat_the_priced_bill(runs):
     assert _meter_peak(priced) <= m_u + TOL
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "BUG: with price_demand=False the cost objective has no peak term, so the "
-    "solver's free `peak` variable (bounds 0..grid_kw) is reported as peak_kw "
-    "instead of the meter's real peak; here 200 kW reported vs ~64 kW drawn. "
-    "monthly = energy*30 + demand*peak_kw is overstated accordingly. The "
-    "committed demo_cache/no-demand-charge bundle shows it: peak_kw 500.0 vs a "
-    "208.5 kW schedule peak, about $5,830/month too high."))
+# Was a strict xfail: the free `peak` variable used to be reported (500 kW in
+# the demo's cheap-hours bundle against 208.5 kW drawn).
 def test_unpriced_run_reports_the_meter_peak(runs):
     r = runs['unpriced']
     assert r.summary['optimized']['peak_kw'] == pytest.approx(_meter_peak(r), abs=TOL)

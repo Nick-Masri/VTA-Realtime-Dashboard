@@ -35,8 +35,13 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
     energy_cost = 0.0
     peak_kw = 0.0
     energy_kwh = 0.0
+    # The same figures per operating day, so the summary can price the same
+    # days for both policies.
+    per_window = []
 
     for w0, frozen, placed, served in windows:
+        day = {'energy_cost': 0.0, 'energy_kwh': 0.0, 'peak_kw': 0.0}
+        per_window.append(day)
         drops = {}
         busy = {}
         back_at = {b: 0 for b in range(B)}
@@ -68,6 +73,9 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
             energy_cost += dt * prices[w0 + i] * draw
             energy_kwh += dt * draw
             peak_kw = max(peak_kw, draw)
+            day['energy_cost'] += dt * prices[w0 + i] * draw
+            day['energy_kwh'] += dt * draw
+            day['peak_kw'] = max(day['peak_kw'], draw)
 
     return {
         'energy_cost': energy_cost,
@@ -75,4 +83,5 @@ def charge_on_arrival(soc_at_start, windows, energy, prices, sizes, window_len):
         'energy_kwh': energy_kwh,
         'cost': energy_cost + demand_rate * peak_kw,
         'end_soc': {b: eB[b] / eB_max[b] for b in range(B)},
+        'windows': per_window,
     }

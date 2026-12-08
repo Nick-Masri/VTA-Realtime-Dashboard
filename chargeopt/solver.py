@@ -347,7 +347,11 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
 
     energy_spend = dt * sum(prices[i] * sum(pyo.value(m.gridPowToB[b, i]) for b in range(B))
                             for i in range(WINDOW))
-    peak_kw = pyo.value(m.peak)
+    # The meter's peak, from the draw itself. m.peak is only an upper bound on
+    # it: when the demand charge is not priced nothing pulls it down, and it
+    # was reported as the grid limit.
+    peak_kw = max(sum(pyo.value(m.gridPowToB[b, i]) for b in range(B))
+                  for i in range(WINDOW))
 
     return {
         'rows': rows,
@@ -361,6 +365,30 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                                for b in range(B) for i in range(WINDOW)),
         'cost': energy_spend + s.demand_rate * peak_kw,
         'optimal': optimal,
+    }
+
+
+def _service_days(window_stats):
+    """Indices of the operating days that offered the full block set.
+
+    Falls back to every day when none offered anything, so a plan with no
+    service still reports its (charging-only) cost.
+    """
+    full = max((w['offered'] for w in window_stats), default=0)
+    if full == 0:
+        return list(range(len(window_stats)))
+    return [k for k, w in enumerate(window_stats) if w['offered'] == full]
+
+
+def _steady(window_stats, service):
+    """Energy cost per day, kWh and peak over the chosen days."""
+    days = [window_stats[k] for k in service]
+    energy_cost = sum(d['energy_cost'] for d in days)
+    return {
+        'energy_cost': energy_cost,
+        'energy_cost_day': energy_cost / len(days) if days else 0.0,
+        'energy_kwh': sum(d['energy_kwh'] for d in days),
+        'peak_kw': max((d['peak_kw'] for d in days), default=0.0),
     }
 
 
@@ -443,7 +471,8 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
     schedule, assignments = [], []
     missed = {}
     asked = 0
-    cost = energy_cost = energy_kwh = peak_kw = 0.0
+    cost = 0.0
+    window_stats = []
     all_optimal = True
     # The baseline runs from the same opening charge and the same duties.
     soc_at_start = dict(soc)
@@ -466,10 +495,8 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
 
         schedule.extend(out['rows'])
         cost += out['cost']
-        energy_cost += out['energy_cost']
-        energy_kwh += out['energy_kwh']
-        # The bill is set by the worst quarter, not the sum of the days.
-        peak_kw = max(peak_kw, out['peak_kw'])
+        window_stats.append({'offered': len(placed), 'energy_cost': out['energy_cost'],
+                             'energy_kwh': out['energy_kwh'], 'peak_kw': out['peak_kw']})
         all_optimal = all_optimal and out['optimal']
         windows.append((w0, frozen, placed, out['served']))
         soc = out['end_soc']
@@ -492,18 +519,31 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
     demand_month = tariff.demand_charge_per_kw
     per_month = config.days_per_month
 
-    # Monthly figures assume the planned days repeat. Energy scales with the
-    # days; the demand charge is levied once on the highest peak.
-    def monthly(energy_per_day, peak):
-        return energy_per_day * per_month + demand_month * peak
+    # The monthly bill is priced on steady-state service days only: the
+    # operating days that offered the full block set. Each one ends with every
+    # bus at least as charged as it started, so it is a closed cycle that can
+    # repeat. A first day that is mostly in the past when the plan is built
+    # runs little or no service; averaging it in diluted the daily cost by a
+    # third in the demo, and its charge-on-arrival top-up from the opening
+    # state of charge is a one-off, not a daily cost. See docs/optimization.md.
+    service = _service_days(window_stats)
+    opt = _steady(window_stats, service)
+    # Charge-on-arrival's first simulated day also refills every pack from the
+    # opening state of charge - a one-off catch-up. From the next day it starts
+    # full, having charged overnight, which is its steady state. Counting that
+    # catch-up would flatter the saving, so it is left out when another
+    # service day exists.
+    bas = _steady(base['windows'], [k for k in service if k > 0] or service)
+
+    # Energy scales with the days; the demand charge is levied once on the
+    # highest peak of a service day.
+    def monthly(steady):
+        return steady['energy_cost_day'] * per_month + demand_month * steady['peak_kw']
 
     # Charge-on-arrival fills every pack while the plan charges only to its
     # end target, so the rate paid per kWh is the like-for-like number.
     def rate(total, kwh):
         return total / kwh if kwh > 0 else 0.0
-
-    optimized_daily = energy_cost / days
-    baseline_daily = base['energy_cost'] / days
     summary = {
         'demand_charge_per_kw': demand_month,
         'consumption': consumption_note,
@@ -521,19 +561,22 @@ def solve(fleet: pd.DataFrame, blocks: pd.DataFrame, depot: Depot, tariff: Tarif
         },
         'covered': asked - unfilled,
         'asked': asked,
+        # How many operating days the money figures are averaged over, and
+        # the energy figures summed over.
+        'service_days': len(service),
         'optimized': {
-            'energy_cost_day': optimized_daily,
-            'peak_kw': peak_kw,
-            'energy_kwh': energy_kwh,
-            'cost_per_kwh': rate(energy_cost, energy_kwh),
-            'monthly': monthly(optimized_daily, peak_kw),
+            'energy_cost_day': opt['energy_cost_day'],
+            'peak_kw': opt['peak_kw'],
+            'energy_kwh': opt['energy_kwh'],
+            'cost_per_kwh': rate(opt['energy_cost'], opt['energy_kwh']),
+            'monthly': monthly(opt),
         },
         'baseline': {
-            'energy_cost_day': baseline_daily,
-            'peak_kw': base['peak_kw'],
-            'energy_kwh': base['energy_kwh'],
-            'cost_per_kwh': rate(base['energy_cost'], base['energy_kwh']),
-            'monthly': monthly(baseline_daily, base['peak_kw']),
+            'energy_cost_day': bas['energy_cost_day'],
+            'peak_kw': bas['peak_kw'],
+            'energy_kwh': bas['energy_kwh'],
+            'cost_per_kwh': rate(bas['energy_cost'], bas['energy_kwh']),
+            'monthly': monthly(bas),
         },
     }
     saved = summary['baseline']['monthly'] - summary['optimized']['monthly']
