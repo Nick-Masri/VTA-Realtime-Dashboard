@@ -164,6 +164,38 @@ def _window_blocks(w0, departure, arrival, frozen):
     return placed
 
 
+def _smooth(m, cost_expr, B, run, budget):
+    """Third pass: hold the found cost, minimise total variation of depot draw.
+
+    Lexicographic - the cost is capped at what the cost pass reached, so this
+    only chooses among equally cheap plans (min sum |G_i - G_(i-1)|, linearised
+    with one slack per step). The loaded cost-pass solution is the warm start;
+    if the pass finds nothing, that solution is put back.
+    """
+    found = pyo.value(cost_expr)
+    later = pyo.RangeSet(1, WINDOW - 1)
+
+    def draw(i):
+        return sum(m.gridPowToB[b, i] for b in range(B))
+
+    kept = [(v, v.value) for v in m.component_data_objects(pyo.Var)]
+    m.cost_cap = pyo.Constraint(expr=cost_expr <= found + 1e-5 * abs(found) + 1e-6)
+    m.ramp = pyo.Var(later, bounds=(0, None))
+    m.ramp_up = pyo.Constraint(later, rule=lambda m, i: m.ramp[i] >= draw(i) - draw(i - 1))
+    m.ramp_down = pyo.Constraint(later, rule=lambda m, i: m.ramp[i] >= draw(i - 1) - draw(i))
+    for i in later:
+        m.ramp[i].set_value(abs(pyo.value(draw(i)) - pyo.value(draw(i - 1))))
+    m.cost_obj.deactivate()
+    m.smooth_obj = pyo.Objective(expr=sum(m.ramp[i] for i in later), sense=pyo.minimize)
+
+    result = run(budget, warmstart=True)
+    if result.best_feasible_objective is not None:
+        result.solution_loader.load_vars()
+    else:
+        for v, value in kept:
+            v.set_value(value, skip_validation=True)
+
+
 def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                   config: Config, frozen=0):
     """One rolling day. Returns the schedule, or None if nothing was found."""
@@ -330,12 +362,17 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
     m.coverage_obj.deactivate()
     m.cost_obj.activate()
 
-    cost_result = run(budget - (time.time() - began), warmstart=True)
+    reserve = budget * config.smooth_share if config.smooth else 0.0
+    cost_result = run(budget - reserve - (time.time() - began), warmstart=True)
     optimal = cost_result.termination_condition == TerminationCondition.optimal
     if cost_result.best_feasible_objective is not None:
         cost_result.solution_loader.load_vars()
     else:
         optimal = False
+
+    if config.smooth and cost_result.best_feasible_objective is not None:
+        _smooth(m, energy_cost + s.demand_rate * m.peak, B, run,
+                budget - (time.time() - began))
 
     rows = []
     for i in range(WINDOW):

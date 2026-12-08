@@ -388,6 +388,12 @@ class Config:
     time_limit_s: float = 300
     mip_gap: float = 0.03
     coverage_share: float = 0.45
+    # After the cheapest plan is found, re-solve with its cost held fixed and
+    # minimise the quarter-to-quarter change in depot draw, so the profile is
+    # steady instead of jagged. Never raises the bill; gets this share of the
+    # time limit, and the cost-optimal plan stands if it finds nothing better.
+    smooth: bool = True
+    smooth_share: float = 0.15
 
     def __post_init__(self):
         problems = []
