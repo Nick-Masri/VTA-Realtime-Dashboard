@@ -56,12 +56,9 @@ def test_no_secret_reaches_the_page(booted):
         assert value not in page
 
 
-@pytest.mark.xfail(strict=True, reason=(
-    "Bug 1c-1: calls/swiftly.py reads st.secrets['SWIFTLY_AUTH'] outside its "
-    "try. main() swallows the first active_info() call, but the Dashboard calls "
-    "it again via get_overview_df() and StreamlitSecretNotFoundError takes the "
-    "page down below the tab bar, before the banner is drawn."))
 def test_boots_with_no_secrets(fresh_app):
+    # Regression for bug 1c-1: a missing SWIFTLY_AUTH used to raise
+    # StreamlitSecretNotFoundError from the Dashboard's get_overview_df().
     at = fresh_app()
     at.run()
     _assert_healthy_page(at)

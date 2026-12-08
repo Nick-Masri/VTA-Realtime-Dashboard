@@ -46,13 +46,16 @@ def test_swiftly_active_blocks_is_none_when_feed_is_empty(monkeypatch, set_secre
     assert swiftly.swiftly_active_blocks() is None
 
 
-@pytest.mark.xfail(strict=True, raises=KeyError,
-                   reason="swiftly.py reads st.secrets['SWIFTLY_AUTH'] outside the try, "
-                          "so a missing secret raises instead of falling back (plan 1c-1)")
-def test_swiftly_missing_secret_does_not_raise():
+def test_swiftly_missing_secret_falls_back_without_calling_the_api(monkeypatch, issues):
     # conftest installs empty secrets
+    def no_network(*a, **k):
+        raise AssertionError("Swiftly was called without a key")
+
+    monkeypatch.setattr(swiftly.requests, "get", no_network)
     df = swiftly.swiftly_call_active_blocks()
-    assert df.empty
+    assert isinstance(df, pd.DataFrame) and df.empty
+    assert swiftly.swiftly_active_blocks() is None
+    assert issues == []
 
 
 # ------------------------------------------------------------ visual crossing
