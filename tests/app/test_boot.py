@@ -7,8 +7,8 @@ pytest.importorskip("streamlit")
 from tests.app.conftest import (BOOTABLE_SECRETS, DUMMY_SECRETS,  # noqa: E402
                                 exception_text)
 
-TAB_LABELS = ["📊 Dashboard", "🚍 Vehicles", "🕓 History",
-              "⚡ Energy Predictions", "💡 Optimization"]
+TAB_LABELS = ["Charging plan", "Dashboard", "Vehicles", "History",
+              "Energy predictions"]
 
 
 def _assert_healthy_page(at):
@@ -70,3 +70,15 @@ def test_boots_with_every_secret_set_and_no_network(fresh_app):
     at = fresh_app(DUMMY_SECRETS)
     at.run()
     _assert_healthy_page(at)
+
+
+def test_forced_demo_shows_only_the_plan_and_no_feed_errors(fresh_app):
+    """DEMO_MODE on is what a visiting agency sees: the planner alone, the
+    disclosure, and none of the expected feed failures."""
+    at = fresh_app({**BOOTABLE_SECRETS, "DEMO_MODE": "on"})
+    at.run()
+    assert not at.exception, exception_text(at)
+    assert [tab.label for tab in at.tabs if tab.label in TAB_LABELS] == ["Charging plan"]
+    assert any("Demonstration mode" in info.value for info in at.info)
+    assert not [w.value for w in at.warning if "unavailable" in w.value]
+    assert at.title[0].value == "ChargeOpt"
