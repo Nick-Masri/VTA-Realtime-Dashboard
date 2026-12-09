@@ -89,7 +89,24 @@ chargers: 4              # buses that can be plugged in at once
 charger_kw: 150          # rated power to the pack, per charger
 grid_kw: 500             # most the depot may draw at once
 charger_efficiency: 0.94 # optional
+
+# Optional: behind-the-meter solar and storage. Leave out if the depot has none.
+solar_peak_kw: 250       # array AC rating; a clear-day curve 06:30-19:30 is assumed
+# solar_kw: [0, 0, ...]  # or a typical day's output, 24 hourly / 96 quarter-hourly kW
+storage_kwh: 500         # stationary battery
+storage_kw: 250
+storage_efficiency: 0.9  # round trip
+storage_soc: 0.5         # each operating day starts and must end here
+storage_reserve: 0.1     # never discharged below
 ```
+
+With solar or storage the plan decides what the meter draws: it charges buses
+from the sun when they are home, banks midday solar in the battery for the
+evening, and discharges to shave the peak. Solar the depot cannot use is
+curtailed; nothing is exported. The baseline is given the same hardware
+(solar offsets load, battery on a store-surplus / discharge-into-load rule),
+so the quoted saving is what scheduling adds, not what owning the panels does.
+`Result.site` has the per-quarter meter, solar and storage figures.
 
 ### `tariff.yml`
 

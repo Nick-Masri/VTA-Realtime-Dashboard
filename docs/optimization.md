@@ -203,10 +203,31 @@ This is the binding constraint on a partly discharged fleet — not the starting
 charge itself. A low bus must top up before its route and again after to return
 to where it began: two windows, four transitions.
 
+### Solar and storage behind the meter
+
+With `pv[i]` the solar available, the meter draw `grid[i] ∈ [0, grid_kw]`,
+solar used `solar[i] ∈ [0, pv[i]]` and a stationary battery `st_in`, `st_out`
+`∈ [0, storage_kw]`, `st_e ∈ [reserve, storage_kwh]`:
+
+```
+grid[i] + solar[i] + st_out[i] = Σ_b gridPowToB[b,i] + st_in[i]        (meter)
+st_e[i] = st_e[i-1] + dt * (η * st_in[i-1] - st_out[i-1] / η)          η = √round-trip
+st_e[0] = storage_soc * storage_kwh;   st_e[end] after last step >= st_e[0]
+peak >= grid[i]
+```
+
+The meter cannot run backwards, so surplus solar is curtailed. The end condition
+stops a plan from draining the battery for free each day. This is the usual
+behind-the-meter PV-plus-storage formulation (NREL's REopt has the same
+structure). With no solar and no storage, `grid[i] = Σ_b gridPowToB[b,i]` and
+every earlier result is unchanged. Simultaneous charge and discharge is not
+forbidden with a binary: it only loses energy, so a cost-minimising plan
+avoids it.
+
 ## Objective
 
 ```
-minimise   dt * Σ_i price[i] * Σ_b gridPowToB[b,i]      (time-of-use energy)
+minimise   dt * Σ_i price[i] * grid[i]                  (time-of-use energy)
          + (demandChargePerKw / 30) * peak              (demand charge)
 ```
 
@@ -231,6 +252,12 @@ to 100%, while the plan charges only to its end-of-horizon target. It therefore
 buys more energy *as well as* buying it at worse moments. Both kWh delivered and
 the rate paid per kWh are surfaced, and the rate is the like-for-like number —
 it is what the time-of-use shifting earns on its own.
+
+With solar or storage, the baseline gets the same hardware. Solar offsets
+whatever is charging at that moment. The battery runs a self-consumption rule:
+it stores solar nobody is using and discharges into load whenever there is any,
+down to its reserve. The saving is then what scheduling adds on top of owning
+the equipment.
 
 ## Monthly bill
 
@@ -290,7 +317,7 @@ the plan starts cannot be crewed now, and one returning past the window's end
 would never have its energy deducted. Blocks needing more than `eB_range` on one
 charge are screened out entirely and reported, since no bus could ever run them.
 
-### Two passes: coverage, then cost
+### Passes: coverage, cost, then smoothing
 
 Within each window:
 
@@ -301,7 +328,18 @@ Within each window:
    by inspection) as a warm start, and re-solve.
 3. **Freeze coverage.** Add `Σ unserved <= (whatever was achieved)`.
 4. **Cost.** Deactivate the coverage objective, activate electricity cost, and
-   re-solve warm-started for the remaining budget.
+   re-solve warm-started, keeping `smooth_share` (0.15) of the budget back.
+5. **Smooth.** Cap the cost at what pass 4 reached, then minimise
+   `Σ_i |grid[i] - grid[i-1]|` (one slack per step). This is a lexicographic
+   tie-break: the bill cannot rise, and among equally cheap plans the steadiest
+   meter profile wins. There are usually many such plans, because the cost is
+   flat in how charging is shuffled within one price band. Every binary
+   (plug-in windows, block assignments) is held at the cost pass's choice, so
+   only charging power is reshaped and the pass is a pure LP, solved to
+   optimality in a fraction of a second. As a MIP it never closed its gap
+   (the bound sits near zero) and spent the window's whole leftover budget:
+   the demo build went from 33 s to 11 min and CI timed out. If the pass
+   finds nothing, the cost-pass plan stands. `Config(smooth=False)` turns it off.
 
 Minimising the unserved count *directly* rather than constraining it was
 measurably worse: a ten-bus run left 7 of 8 blocks unserved when minimised, and

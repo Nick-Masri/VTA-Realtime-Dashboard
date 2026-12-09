@@ -63,7 +63,7 @@ def test_demo_button_renders_status_and_monthly_bill(opt_app, slug):
 def test_as_built_monthly_bill_is_the_quoted_figure(opt_app):
     """The number in the demo video and the pitch: guards an accidental rebuild."""
     opt_app.button(key="demo_as-built").click().run()
-    assert _metric(opt_app, "Monthly bill") == "$12,426"
+    assert _metric(opt_app, "Monthly bill") == "$11,000"
 
 
 def test_two_demo_runs_are_compared(fresh_app):

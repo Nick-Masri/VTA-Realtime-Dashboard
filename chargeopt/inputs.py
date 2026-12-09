@@ -5,7 +5,8 @@ docs/chargeopt.md and a template under examples/templates/:
 
     buses.csv    bus_id, battery_kwh, soc_pct[, kwh_per_mile]
     blocks.csv   block_id, start, end, miles
-    depot.yml    chargers, charger_kw, grid_kw[, charger_efficiency]
+    depot.yml    chargers, charger_kw, grid_kw[, charger_efficiency,
+                 solar_kw | solar_peak_kw, storage_kwh, storage_kw, ...]
     tariff.yml   demand_charge_per_kw plus time-of-use energy prices
 
 and an optional config.yml of solver settings (see Config).
@@ -209,15 +210,92 @@ def _hhmm(value):
 
 # --------------------------------------------------------------------------- depot
 
+def solar_shape(peak_kw, sunrise='06:30', sunset='19:30'):
+    """A clear-day PV output curve: a half-sine from sunrise to sunset, kW per quarter.
+
+    A stand-in for a site that knows only its array's AC rating. A measured or
+    PVWatts profile given as solar_kw is better and takes precedence.
+    """
+    rise, set_ = clock_minutes(sunrise), clock_minutes(sunset)
+    out = []
+    for q in range(QUARTERS_PER_DAY):
+        mid = q * 15 + 7.5
+        x = (mid - rise) / (set_ - rise)
+        out.append(peak_kw * math.sin(math.pi * x) if 0 < x < 1 else 0.0)
+    return out
+
+
 @dataclass
 class Depot:
+    """Chargers and the service, plus optional behind-the-meter solar and storage.
+
+    solar_kw          a typical day's PV output, 24 hourly or 96 quarter-hourly kW
+    solar_peak_kw     or just the array's AC rating; a clear-day curve is assumed
+    storage_kwh/_kw   stationary battery energy and power (both 0 = none)
+    storage_efficiency  round trip, split evenly between charge and discharge
+    storage_soc       state of charge each operating day starts and must end at
+    storage_reserve   fraction never discharged below
+    """
     chargers: int
     charger_kw: float
     grid_kw: float
     charger_efficiency: float = 0.94
+    solar_kw: Optional[list] = None
+    solar_peak_kw: float = 0.0
+    storage_kwh: float = 0.0
+    storage_kw: float = 0.0
+    storage_efficiency: float = 0.9
+    storage_soc: float = 0.5
+    storage_reserve: float = 0.1
+
+    @property
+    def solar_profile(self):
+        """PV output per quarter of the clock day, kW (all zero without solar)."""
+        if self.solar_kw is not None:
+            if len(self.solar_kw) == 24:
+                return [float(v) for v in self.solar_kw for _ in range(4)]
+            return [float(v) for v in self.solar_kw]
+        if self.solar_peak_kw > 0:
+            return solar_shape(self.solar_peak_kw)
+        return [0.0] * QUARTERS_PER_DAY
+
+    @property
+    def has_storage(self):
+        return self.storage_kwh > 0 and self.storage_kw > 0
+
+    def _check_site(self, problems):
+        if self.solar_kw is not None:
+            try:
+                values = [float(v) for v in self.solar_kw]
+                if len(values) not in (24, QUARTERS_PER_DAY):
+                    problems.append("depot: solar_kw needs 24 hourly or 96 quarter-hourly values")
+                elif min(values) < 0:
+                    problems.append("depot: solar_kw must not be negative")
+            except (TypeError, ValueError):
+                problems.append("depot: solar_kw must be a list of numbers")
+        for name in ('solar_peak_kw', 'storage_kwh', 'storage_kw'):
+            try:
+                setattr(self, name, float(getattr(self, name)))
+                if getattr(self, name) < 0:
+                    problems.append(f"depot: {name} must not be negative")
+            except (TypeError, ValueError):
+                problems.append(f"depot: {name} is not a number")
+        for name, lo_open in (('storage_efficiency', True), ('storage_soc', False),
+                              ('storage_reserve', False)):
+            try:
+                value = float(getattr(self, name))
+                setattr(self, name, value)
+                if not ((0 < value) if lo_open else (0 <= value)) or value > 1:
+                    problems.append(f"depot: {name} must be in {'(0' if lo_open else '[0'}, 1]")
+            except (TypeError, ValueError):
+                problems.append(f"depot: {name} is not a number")
+        if (isinstance(self.storage_soc, float) and isinstance(self.storage_reserve, float)
+                and self.storage_soc < self.storage_reserve):
+            problems.append("depot: storage_soc must be at least storage_reserve")
 
     def __post_init__(self):
         problems = []
+        self._check_site(problems)
         try:
             count = float(self.chargers)
             if count != int(count) or isinstance(self.chargers, bool):
@@ -388,6 +466,12 @@ class Config:
     time_limit_s: float = 300
     mip_gap: float = 0.03
     coverage_share: float = 0.45
+    # After the cheapest plan is found, re-solve with its cost held fixed and
+    # minimise the quarter-to-quarter change in depot draw, so the profile is
+    # steady instead of jagged. Never raises the bill; gets this share of the
+    # time limit, and the cost-optimal plan stands if it finds nothing better.
+    smooth: bool = True
+    smooth_share: float = 0.15
 
     def __post_init__(self):
         problems = []
