@@ -52,7 +52,22 @@ def begin_run():
     _store()['issues'].clear()
 
 
+def forced():
+    """DEMO_MODE set on in secrets: a sample depot shown on purpose.
+
+    Then the feeds failing is expected, not news, and the VTA-specific tabs
+    are hidden so a visiting agency sees only the charging plan.
+    """
+    try:
+        setting = str(st.secrets.get("DEMO_MODE", "auto")).strip().lower()
+    except Exception:
+        return False
+    return setting in ('on', 'true', '1', 'yes')
+
+
 def render_issues():
+    if forced():
+        return
     for message in _store()['issues']:
         st.warning(message)
 
@@ -77,9 +92,8 @@ def render_banner():
         return
 
     st.info(
-        "**Demonstration mode** — the fleet, charger and weather data shown "
-        "here are simulated. Live Proterra, Swiftly and ChargePoint feeds are "
-        "pending reconnection; the models and schedules run exactly as they "
-        "would on live data.",
+        "**Demonstration mode** — the fleet and charger data here are "
+        "simulated, so the plans below are for a sample depot. With your "
+        "fleet's data connected, the same planner runs on your buses.",
         icon=":material/science:",
     )
