@@ -333,8 +333,13 @@ Within each window:
    `Σ_i |grid[i] - grid[i-1]|` (one slack per step). This is a lexicographic
    tie-break: the bill cannot rise, and among equally cheap plans the steadiest
    meter profile wins. There are usually many such plans, because the cost is
-   flat in how charging is shuffled within one price band. If the pass finds
-   nothing, the cost-pass plan stands. `Config(smooth=False)` turns it off.
+   flat in how charging is shuffled within one price band. Every binary
+   (plug-in windows, block assignments) is held at the cost pass's choice, so
+   only charging power is reshaped and the pass is a pure LP, solved to
+   optimality in a fraction of a second. As a MIP it never closed its gap
+   (the bound sits near zero) and spent the window's whole leftover budget:
+   the demo build went from 33 s to 11 min and CI timed out. If the pass
+   finds nothing, the cost-pass plan stands. `Config(smooth=False)` turns it off.
 
 Minimising the unserved count *directly* rather than constraining it was
 measurably worse: a ten-bus run left 7 of 8 blocks unserved when minimised, and

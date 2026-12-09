@@ -179,8 +179,11 @@ def _smooth(m, cost_expr, B, run, budget):
 
     Lexicographic - the cost is capped at what the cost pass reached, so this
     only chooses among equally cheap plans (min sum |G_i - G_(i-1)|, linearised
-    with one slack per step). The loaded cost-pass solution is the warm start;
-    if the pass finds nothing, that solution is put back.
+    with one slack per step). Every binary - who is plugged in when, who runs
+    which block - is held at the cost pass's choice, so only charging power is
+    reshaped and the pass is a pure LP: solved to optimality in well under a
+    second rather than spending the window's leftover time on a bound that
+    never closes. If it finds nothing, the cost-pass solution is put back.
     """
     found = pyo.value(cost_expr)
     later = pyo.RangeSet(1, WINDOW - 1)
@@ -189,6 +192,9 @@ def _smooth(m, cost_expr, B, run, budget):
         return m.grid[i]
 
     kept = [(v, v.value) for v in m.component_data_objects(pyo.Var)]
+    fixed = [v for v in m.component_data_objects(pyo.Var) if v.is_binary() and not v.fixed]
+    for v in fixed:
+        v.fix(round(v.value or 0))
     m.cost_cap = pyo.Constraint(expr=cost_expr <= found + 1e-5 * abs(found) + 1e-6)
     m.ramp = pyo.Var(later, bounds=(0, None))
     m.ramp_up = pyo.Constraint(later, rule=lambda m, i: m.ramp[i] >= draw(i) - draw(i - 1))
@@ -198,12 +204,14 @@ def _smooth(m, cost_expr, B, run, budget):
     m.cost_obj.deactivate()
     m.smooth_obj = pyo.Objective(expr=sum(m.ramp[i] for i in later), sense=pyo.minimize)
 
-    result = run(budget, warmstart=True)
+    result = run(budget, floor=1)
     if result.best_feasible_objective is not None:
         result.solution_loader.load_vars()
     else:
         for v, value in kept:
             v.set_value(value, skip_validation=True)
+    for v in fixed:
+        v.unfix()
 
 
 def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
@@ -347,10 +355,10 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
                                sense=pyo.minimize)
     m.cost_obj.deactivate()
 
-    def run(limit, warmstart=False):
+    def run(limit, warmstart=False, floor=5):
         solver = Highs()
         solver.config.warmstart = warmstart
-        solver.config.time_limit = max(limit, 5)
+        solver.config.time_limit = max(limit, floor)
         solver.config.mip_gap = config.mip_gap
         solver.config.load_solution = False
         solver.config.stream_solver = False
@@ -411,7 +419,7 @@ def _solve_window(w0, soc_at_start, placed, energy, prices, budget, s: _Sizes,
 
     if config.smooth and cost_result.best_feasible_objective is not None:
         _smooth(m, energy_cost + s.demand_rate * m.peak, B, run,
-                budget - (time.time() - began))
+                min(reserve, budget - (time.time() - began)))
 
     rows = []
     for i in range(WINDOW):
